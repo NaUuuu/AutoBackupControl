@@ -55,55 +55,59 @@ jobs:
 
           cat << 'SWIFT' > /tmp/gen_icons.swift
           import Foundation
-          import AppKit
+          import CoreGraphics
+          import ImageIO
+          import UniformTypeIdentifiers
 
-          let srcPath = "/tmp/custom_icon.png"
-          guard let srcImage = NSImage(contentsOfFile: srcPath) else {
-              fputs("Failed to load decoded custom icon PNG\n", stderr)
+          let srcURL = URL(fileURLWithPath: "/tmp/custom_icon.png")
+          guard let imgSrc = CGImageSourceCreateWithURL(srcURL as CFURL, nil),
+                let cgImage = CGImageSourceCreateImageAtIndex(imgSrc, 0, nil) else {
+              fputs("Failed to decode custom icon PNG\n", stderr)
               exit(1)
           }
 
-          func render(size: Int, opaqueWhite: Bool, to dest: String) {
-              guard let rep = NSBitmapImageRep(
-                  bitmapDataPlanes: nil,
-                  pixelsWide: size,
-                  pixelsHigh: size,
-                  bitsPerSample: 8,
-                  samplesPerPixel: opaqueWhite ? 3 : 4,
-                  hasAlpha: !opaqueWhite,
-                  isPlanar: false,
-                  colorSpaceName: .deviceRGB,
+          func render(size: Int, opaqueWhite: Bool, to destPath: String) {
+              let colorSpace = CGColorSpaceCreateDeviceRGB()
+              let bitmapInfo: UInt32 = opaqueWhite
+                  ? CGImageAlphaInfo.noneSkipLast.rawValue
+                  : CGImageAlphaInfo.premultipliedLast.rawValue
+
+              guard let ctx = CGContext(
+                  data: nil,
+                  width: size,
+                  height: size,
+                  bitsPerComponent: 8,
                   bytesPerRow: 0,
-                  bitsPerPixel: 0
+                  space: colorSpace,
+                  bitmapInfo: bitmapInfo
               ) else {
-                  fputs("Failed to create bitmap rep\n", stderr)
+                  fputs("Failed to create CGContext\n", stderr)
                   exit(1)
               }
-              rep.size = NSSize(width: size, height: size)
-              NSGraphicsContext.saveGraphicsState()
-              let ctx = NSGraphicsContext(bitmapImageRep: rep)
-              NSGraphicsContext.current = ctx
-              ctx?.imageInterpolation = .high
 
-              let rect = NSRect(x: 0, y: 0, width: size, height: size)
+              ctx.interpolationQuality = .high
+              let rect = CGRect(x: 0, y: 0, width: size, height: size)
               if opaqueWhite {
-                  NSColor.white.setFill()
-                  rect.fill()
+                  ctx.setFillColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+                  ctx.fill(rect)
               } else {
-                  NSColor.clear.setFill()
-                  rect.fill()
+                  ctx.clear(rect)
               }
-              srcImage.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0)
-              NSGraphicsContext.restoreGraphicsState()
+              ctx.draw(cgImage, in: rect)
 
-              guard let png = rep.representation(using: .png, properties: [:]) else {
-                  fputs("Failed to encode PNG\n", stderr)
+              guard let outImg = ctx.makeImage() else {
+                  fputs("Failed to make CGImage\n", stderr)
                   exit(1)
               }
-              do {
-                  try png.write(to: URL(fileURLWithPath: dest))
-              } catch {
-                  fputs("Failed to write \(dest): \(error)\n", stderr)
+
+              let destURL = URL(fileURLWithPath: destPath)
+              guard let dest = CGImageDestinationCreateWithURL(destURL as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+                  fputs("Failed to create PNG destination\n", stderr)
+                  exit(1)
+              }
+              CGImageDestinationAddImage(dest, outImg, nil)
+              if !CGImageDestinationFinalize(dest) {
+                  fputs("Failed to finalize PNG \(destPath)\n", stderr)
                   exit(1)
               }
           }
@@ -113,11 +117,12 @@ jobs:
           render(size: 256, opaqueWhite: false, to: "\(assets)/BrandLogo.imageset/BrandLogo.png")
           render(size: 512, opaqueWhite: false, to: "\(assets)/BrandLogo.imageset/BrandLogo@2x.png")
           render(size: 768, opaqueWhite: false, to: "\(assets)/BrandLogo.imageset/BrandLogo@3x.png")
-          print("Custom icons injected successfully.")
+          print("Custom icons injected successfully via CoreGraphics.")
           SWIFT
 
-          swift /tmp/gen_icons.swift
-          rm -f /tmp/custom_icon.png /tmp/gen_icons.swift
+          swiftc /tmp/gen_icons.swift -o /tmp/gen_icons
+          /tmp/gen_icons
+          rm -f /tmp/custom_icon.png /tmp/gen_icons.swift /tmp/gen_icons
 
       - name: Install XcodeGen
         run: |

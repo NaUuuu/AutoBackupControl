@@ -1,0 +1,189 @@
+name: Build iOS IPA
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 1.0.0)"
+        required: true
+        default: "1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version numbers
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            RAW_TAG="${GITHUB_REF#refs/tags/}"
+            VERSION="${RAW_TAG#v}"
+          else
+            VERSION="${{ github.event.inputs.version }}"
+            VERSION="${VERSION#v}"
+            RAW_TAG="v${VERSION}"
+          fi
+          BUILD_NUM="${GITHUB_RUN_NUMBER:-1}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
+          echo "build=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
+          echo "Resolved Version: ${VERSION} (Build ${BUILD_NUM}, Tag ${RAW_TAG})"
+
+      - name: Inject custom icon from encrypted secrets (if configured)
+        env:
+          B64_1: ${{ secrets.APP_ICON_B64_1 }}
+          B64_2: ${{ secrets.APP_ICON_B64_2 }}
+          B64_3: ${{ secrets.APP_ICON_B64_3 }}
+          B64_4: ${{ secrets.APP_ICON_B64_4 }}
+        run: |
+          if [ -z "$B64_1" ]; then
+            echo "No custom icon secret configured; using default repository icon."
+            exit 0
+          fi
+          printf '%s%s%s%s' "$B64_1" "$B64_2" "$B64_3" "$B64_4" | base64 --decode > /tmp/custom_icon.png
+          ls -lh /tmp/custom_icon.png
+
+          cat << 'SWIFT' > /tmp/gen_icons.swift
+          import Foundation
+          import AppKit
+
+          let srcPath = "/tmp/custom_icon.png"
+          guard let srcImage = NSImage(contentsOfFile: srcPath) else {
+              fputs("Failed to load decoded custom icon PNG\n", stderr)
+              exit(1)
+          }
+
+          func render(size: Int, opaqueWhite: Bool, to dest: String) {
+              guard let rep = NSBitmapImageRep(
+                  bitmapDataPlanes: nil,
+                  pixelsWide: size,
+                  pixelsHigh: size,
+                  bitsPerSample: 8,
+                  samplesPerPixel: opaqueWhite ? 3 : 4,
+                  hasAlpha: !opaqueWhite,
+                  isPlanar: false,
+                  colorSpaceName: .deviceRGB,
+                  bytesPerRow: 0,
+                  bitsPerPixel: 0
+              ) else {
+                  fputs("Failed to create bitmap rep\n", stderr)
+                  exit(1)
+              }
+              rep.size = NSSize(width: size, height: size)
+              NSGraphicsContext.saveGraphicsState()
+              let ctx = NSGraphicsContext(bitmapImageRep: rep)
+              NSGraphicsContext.current = ctx
+              ctx?.imageInterpolation = .high
+
+              let rect = NSRect(x: 0, y: 0, width: size, height: size)
+              if opaqueWhite {
+                  NSColor.white.setFill()
+                  rect.fill()
+              } else {
+                  NSColor.clear.setFill()
+                  rect.fill()
+              }
+              srcImage.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0)
+              NSGraphicsContext.restoreGraphicsState()
+
+              guard let png = rep.representation(using: .png, properties: [:]) else {
+                  fputs("Failed to encode PNG\n", stderr)
+                  exit(1)
+              }
+              do {
+                  try png.write(to: URL(fileURLWithPath: dest))
+              } catch {
+                  fputs("Failed to write \(dest): \(error)\n", stderr)
+                  exit(1)
+              }
+          }
+
+          let assets = "Sources/Resources/Assets.xcassets"
+          render(size: 1024, opaqueWhite: true, to: "\(assets)/AppIcon.appiconset/AppIcon-1024.png")
+          render(size: 256, opaqueWhite: false, to: "\(assets)/BrandLogo.imageset/BrandLogo.png")
+          render(size: 512, opaqueWhite: false, to: "\(assets)/BrandLogo.imageset/BrandLogo@2x.png")
+          render(size: 768, opaqueWhite: false, to: "\(assets)/BrandLogo.imageset/BrandLogo@3x.png")
+          print("Custom icons injected successfully.")
+          SWIFT
+
+          swift /tmp/gen_icons.swift
+          rm -f /tmp/custom_icon.png /tmp/gen_icons.swift
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build Release .app (unsigned)
+        run: |
+          xcodebuild \
+            -project AutoBackupControl.xcodeproj \
+            -scheme AutoBackupControl \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            MARKETING_VERSION="${{ steps.ver.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.ver.outputs.build }}" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package IPA and verify embedded version
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/AutoBackupControl.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Error: AutoBackupControl.app not found!"
+            exit 1
+          fi
+
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.ver.outputs.version }}" "$APP_PATH/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ steps.ver.outputs.build }}" "$APP_PATH/Info.plist"
+
+          echo "Embedded CFBundleShortVersionString: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Info.plist")"
+          echo "Embedded CFBundleVersion: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_PATH/Info.plist")"
+
+          rm -rf build/Payload build/*.ipa
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          IPA_NAME="AutoBackupControl-v${{ steps.ver.outputs.version }}.ipa"
+          (cd build && zip -qry "$IPA_NAME" Payload)
+          ls -lh "build/${IPA_NAME}"
+          echo "ipa_name=${IPA_NAME}" >> "$GITHUB_ENV"
+          echo "ipa_path=build/${IPA_NAME}" >> "$GITHUB_ENV"
+
+      - name: Upload IPA workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ipa_name }}
+          path: ${{ env.ipa_path }}
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: "AutoBackupControl ${{ steps.ver.outputs.tag }}"
+          body: |
+            ## AutoBackupControl ${{ steps.ver.outputs.tag }}
+
+            - Embedded Version: `${{ steps.ver.outputs.version }}` (Build `${{ steps.ver.outputs.build }}`)
+            - Platform: iOS 16.0+ (arm64, unsigned IPA ready for self-signing)
+          files: |
+            ${{ env.ipa_path }}
+          draft: false
+          prerelease: false

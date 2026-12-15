@@ -113,11 +113,11 @@ jobs:
           }
 
           let assets = "Sources/Resources/Assets.xcassets"
-          render(size: 1024, opaqueWhite: true, to: "\(assets)/AppIcon.appiconset/AppIcon-1024.png")
+          render(size: 1024, opaqueWhite: false, to: "\(assets)/AppIcon.appiconset/AppIcon-1024.png")
           render(size: 256, opaqueWhite: false, to: "\(assets)/BrandLogo.imageset/BrandLogo.png")
           render(size: 512, opaqueWhite: false, to: "\(assets)/BrandLogo.imageset/BrandLogo@2x.png")
           render(size: 768, opaqueWhite: false, to: "\(assets)/BrandLogo.imageset/BrandLogo@3x.png")
-          print("Custom icons injected successfully via CoreGraphics.")
+          print("Custom transparent icons injected successfully via CoreGraphics.")
           SWIFT
 
           swiftc /tmp/gen_icons.swift -o /tmp/gen_icons
@@ -162,6 +162,10 @@ jobs:
 
           echo "Embedded CFBundleShortVersionString: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Info.plist")"
           echo "Embedded CFBundleVersion: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_PATH/Info.plist")"
+          echo "Verify UILaunchScreen present:"
+          /usr/libexec/PlistBuddy -c "Print :UILaunchScreen" "$APP_PATH/Info.plist"
+          echo "Verify NSLocalNetworkUsageDescription present:"
+          /usr/libexec/PlistBuddy -c "Print :NSLocalNetworkUsageDescription" "$APP_PATH/Info.plist"
 
           rm -rf build/Payload build/*.ipa
           mkdir -p build/Payload

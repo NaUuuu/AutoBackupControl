@@ -31,14 +31,14 @@ struct DashboardView: View {
                 } else if controller.phase == .searching && controller.status == nil {
                     searchingCard
                 } else {
-                    heroCountdownCard
-                    delayControlCard
-                    powerAndActionsCard
+                    heroScheduleCard
+                    delayCard
+                    powerCard
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 10)
-            .padding(.bottom, 112)
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
         }
         .refreshable {
             await controller.bootstrapConnection()
@@ -75,34 +75,30 @@ struct DashboardView: View {
         }
     }
 
-    // MARK: - Header
+    // MARK: - Minimalist Header
 
     private var headerBar: some View {
         HStack(spacing: 12) {
             Image("BrandLogo")
                 .resizable()
-                .scaledToFill()
-                .frame(width: 44, height: 44)
-                .background(Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.45), lineWidth: 0.8)
-                }
-                .shadow(color: Color.black.opacity(0.18), radius: 8, y: 4)
+                .scaledToFit()
+                .frame(width: 42, height: 42)
+                .shadow(color: Color.black.opacity(0.16), radius: 8, y: 3)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(controller.hostName.isEmpty ? "备份控制" : controller.hostName)
                     .font(.system(size: 22, weight: .bold, design: .rounded))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
 
                 Text(controller.hostAddress.isEmpty ? "局域网自动发现" : "\(controller.hostAddress):\(controller.hostPort)")
-                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
 
-            Spacer()
+            Spacer(minLength: 8)
 
             statusPill
 
@@ -111,11 +107,11 @@ struct DashboardView: View {
                 Task { await controller.bootstrapConnection() }
             } label: {
                 Image(systemName: controller.isScanning ? "antenna.radiowaves.left.and.right" : "arrow.clockwise")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.primary)
-                    .frame(width: 36, height: 36)
+                    .frame(width: 34, height: 34)
                     .background(.ultraThinMaterial, in: Circle())
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.30), lineWidth: 0.7))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 0.7))
             }
             .buttonStyle(.plain)
         }
@@ -124,14 +120,10 @@ struct DashboardView: View {
     private var statusPill: some View {
         let info: (String, Color) = {
             switch controller.phase {
-            case .searching:
-                return ("搜索中", .cyan)
-            case .rebooting:
-                return ("重启中", .orange)
-            case .authRequired:
-                return ("需口令", .red)
-            case .offline:
-                return ("离线", .red)
+            case .searching: return ("搜索中", .cyan)
+            case .rebooting: return ("重启中", .orange)
+            case .authRequired: return ("需口令", .red)
+            case .offline: return ("离线", .red)
             case .connected:
                 if controller.status?.running == true { return ("执行中", .blue) }
                 if controller.status?.isSkipped == true { return ("已跳过", .orange) }
@@ -140,18 +132,17 @@ struct DashboardView: View {
             }
         }()
 
-        return HStack(spacing: 6) {
-            Circle()
-                .fill(info.1)
-                .frame(width: 7, height: 7)
+        return HStack(spacing: 5) {
+            Circle().fill(info.1).frame(width: 6.5, height: 6.5)
             Text(info.0)
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
                 .foregroundStyle(info.1)
+                .lineLimit(1)
         }
-        .padding(.horizontal, 11)
+        .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(info.1.opacity(0.35), lineWidth: 0.8))
+        .overlay(Capsule().strokeBorder(info.1.opacity(0.32), lineWidth: 0.75))
     }
 
     // MARK: - Rebooting Banner
@@ -161,40 +152,37 @@ struct DashboardView: View {
             let elapsed = max(0, Int(ctx.date.timeIntervalSince(startedAt)))
             LiquidGlassCard(cornerRadius: 24, padding: 16) {
                 HStack(spacing: 14) {
-                    ProgressView()
-                        .tint(.orange)
-                        .scaleEffect(1.1)
-                    VStack(alignment: .leading, spacing: 4) {
+                    ProgressView().tint(.orange)
+                    VStack(alignment: .leading, spacing: 3) {
                         Text("正在等待电脑重启恢复...")
-                            .font(.system(size: 16, weight: .bold, design: .rounded))
-                            .foregroundStyle(.primary)
-                        Text("已等待 \(elapsed) 秒 · 重启完成后会自动重连并发送通知")
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(.system(size: 15.5, weight: .bold, design: .rounded))
+                        Text("已等待 \(elapsed) 秒 · 恢复上线后将推送成功通知")
+                            .font(.system(size: 12.5))
                             .foregroundStyle(.secondary)
                     }
-                    Spacer()
+                    Spacer(minLength: 0)
                 }
             }
         }
     }
 
-    // MARK: - Hero Countdown Card
+    // MARK: - Hero Schedule Card
 
-    private var heroCountdownCard: some View {
+    private var heroScheduleCard: some View {
         LiquidGlassCard(cornerRadius: 28, padding: 20) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Label("最近一次自动备份", systemImage: "clock.badge.checkmark")
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .center) {
+                    Text("下次自动备份")
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
                         .foregroundStyle(.secondary)
                     Spacer()
                     if let st = controller.status, st.isDelayed {
-                        Text(st.isSkipped ? "已跳过今晚" : "原计划 \(st.defaultRunTime)")
+                        Text(st.isSkipped ? "已跳过今晚" : "原计划 \(st.defaultRunTime) · 仅本次")
                             .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                             .foregroundStyle(.orange)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 4)
-                            .background(Color.orange.opacity(0.16), in: Capsule())
+                            .background(Color.orange.opacity(0.15), in: Capsule())
                     }
                 }
 
@@ -203,65 +191,74 @@ struct DashboardView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("正在执行备份")
                                 .font(.system(size: 32, weight: .bold, design: .rounded))
-                                .foregroundStyle(.primary)
-
                             ProgressView(value: st.progressPercent >= 0 ? Double(st.progressPercent) / 100.0 : 0.0)
                                 .tint(.blue)
-                                .scaleEffect(x: 1, y: 1.8, anchor: .center)
-
-                            Text(st.progressText.isEmpty ? "正在执行步骤，完成后将自动关机" : st.progressText)
-                                .font(.system(size: 13.5, weight: .medium))
+                                .scaleEffect(x: 1, y: 1.7, anchor: .center)
+                            Text(st.progressText.isEmpty ? "正在执行备份步骤，完成后自动关机" : st.progressText)
+                                .font(.system(size: 13))
                                 .foregroundStyle(.secondary)
                         }
                     } else {
                         let nextDate = DateFormatting.parseServerDate(st.nextRun)
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 10) {
                             Text(nextDate.map(DateFormatting.relativeDayAndTime) ?? st.nextRun)
-                                .font(.system(size: 38, weight: .bold, design: .rounded))
+                                .font(.system(size: 40, weight: .bold, design: .rounded))
                                 .monospacedDigit()
                                 .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
 
-                            HStack(spacing: 10) {
-                                Label("倒计时 \(DateFormatting.formatCountdown(seconds: controller.liveRemainSeconds))", systemImage: "timer")
-                                    .font(.system(size: 15.5, weight: .semibold, design: .rounded))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.blue)
+                            HStack(spacing: 8) {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "timer")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                    Text(DateFormatting.formatCountdown(seconds: controller.liveRemainSeconds))
+                                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                        .monospacedDigit()
+                                }
+                                .foregroundStyle(.blue)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Color.blue.opacity(0.12), in: Capsule())
+
                                 Spacer()
+
                                 Text(st.nextRun)
-                                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                                     .foregroundStyle(.secondary)
                             }
                         }
                     }
 
-                    // Two-column compact glass metadata chips
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                        GlassStatusChip(
+                    GlassHairlineDivider()
+
+                    // Clean borderless 2x2 metric grid inside the hero glass surface
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 14) {
+                        GlassMetricItem(
                             icon: "externaldrive.fill",
-                            title: "加密卷状态",
+                            label: "加密卷",
                             value: st.mountedDrives.isEmpty ? "未挂载" : "已挂载 \(st.mountedDrives.joined(separator: " "))",
-                            tint: st.mountedDrives.isEmpty ? .secondary : .mint
+                            tint: st.mountedDrives.isEmpty ? .secondary : .teal
                         )
-                        GlassStatusChip(
+                        GlassMetricItem(
                             icon: "bell.badge.fill",
-                            title: "iPhone 提前提醒",
+                            label: "提前提醒",
                             value: st.remindBeforeMinutes > 0 ? "提前 \(st.remindBeforeMinutes) 分钟" : "已关闭",
                             tint: st.remindBeforeMinutes > 0 ? .indigo : .secondary
                         )
-                        GlassStatusChip(
+                        GlassMetricItem(
                             icon: "bolt.shield.fill",
-                            title: "开机自启动",
+                            label: "开机自启",
                             value: autostartLabel(st.autostartMode),
                             tint: st.autostartMode == "boot" ? .green : .orange
                         )
-                        GlassStatusChip(
+                        GlassMetricItem(
                             icon: "desktopcomputer",
-                            title: "已开机时长",
+                            label: "已开机",
                             value: DateFormatting.formatUptime(seconds: st.uptimeSeconds ?? 0),
                             tint: .cyan
                         )
                     }
-                    .padding(.top, 4)
                 }
             }
         }
@@ -269,76 +266,52 @@ struct DashboardView: View {
 
     // MARK: - Delay Controls Card
 
-    private var delayControlCard: some View {
-        LiquidGlassCard(cornerRadius: 26, padding: 18) {
+    private var delayCard: some View {
+        LiquidGlassCard(cornerRadius: 28, padding: 18) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Label("推迟本次备份", systemImage: "moon.stars.fill")
+                    Text("推迟本次备份")
                         .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.primary)
                     Spacer()
-                    Text("仅影响最近一次，次日自动恢复")
-                        .font(.system(size: 11.5, weight: .medium))
+                    Text("次日自动恢复原计划")
+                        .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                 }
 
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    Button {
-                        Haptics.medium()
-                        Task { await controller.delayByMinutes(30) }
-                    } label: {
-                        Label("+30 分钟", systemImage: "plus.circle.fill")
-                    }
-                    .buttonStyle(LiquidGlassPillButtonStyle(accent: .blue, prominent: true))
-                    .disabled(!canControl)
-
-                    Button {
-                        Haptics.medium()
-                        Task { await controller.delayByMinutes(60) }
-                    } label: {
-                        Label("+1 小时", systemImage: "plus.circle.fill")
-                    }
-                    .buttonStyle(LiquidGlassPillButtonStyle(accent: .blue, prominent: true))
-                    .disabled(!canControl)
-
-                    Button {
-                        Haptics.medium()
-                        Task { await controller.delayByMinutes(120) }
-                    } label: {
-                        Label("+2 小时", systemImage: "clock.arrow.circlepath")
-                    }
-                    .buttonStyle(LiquidGlassPillButtonStyle(accent: .indigo, prominent: false))
-                    .disabled(!canControl)
-
-                    Button {
-                        Haptics.medium()
-                        Task { await controller.delayByMinutes(180) }
-                    } label: {
-                        Label("+3 小时", systemImage: "clock.arrow.circlepath")
-                    }
-                    .buttonStyle(LiquidGlassPillButtonStyle(accent: .indigo, prominent: false))
-                    .disabled(!canControl)
+                // Sleek 4-column quick delay capsule strip
+                HStack(spacing: 8) {
+                    delayQuickButton("+30分", minutes: 30, prominent: true)
+                    delayQuickButton("+1时", minutes: 60, prominent: true)
+                    delayQuickButton("+2时", minutes: 120, prominent: false)
+                    delayQuickButton("+3时", minutes: 180, prominent: false)
                 }
 
-                // Custom target time row
+                GlassHairlineDivider()
+
+                // Custom time selector row
                 HStack(spacing: 10) {
+                    Label("指定时间", systemImage: "clock")
+                        .font(.system(size: 14, weight: .medium, design: .rounded))
+                        .foregroundStyle(.secondary)
+
+                    Spacer()
+
                     DatePicker("目标时间", selection: $customTime, displayedComponents: .hourAndMinute)
                         .labelsHidden()
                         .datePickerStyle(.compact)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                     Button {
                         Haptics.medium()
                         Task { await controller.delayToTime(customTime) }
                     } label: {
-                        Label("推迟到此时间", systemImage: "calendar.badge.clock")
+                        Text("设定")
                     }
-                    .buttonStyle(LiquidGlassPillButtonStyle(accent: .primary, prominent: false))
+                    .buttonStyle(LiquidGlassButtonStyle(accent: .blue, prominent: false, compact: true))
+                    .frame(width: 72)
                     .disabled(!canControl)
                 }
 
+                // Skip & Restore row
                 HStack(spacing: 10) {
                     Button {
                         Haptics.light()
@@ -346,7 +319,7 @@ struct DashboardView: View {
                     } label: {
                         Label("跳过今晚", systemImage: "forward.end.fill")
                     }
-                    .buttonStyle(LiquidGlassPillButtonStyle(accent: .orange, prominent: false))
+                    .buttonStyle(LiquidGlassButtonStyle(accent: .orange, prominent: false))
                     .disabled(!canControl)
 
                     Button {
@@ -355,30 +328,40 @@ struct DashboardView: View {
                     } label: {
                         Label("恢复原计划", systemImage: "arrow.uturn.backward")
                     }
-                    .buttonStyle(LiquidGlassPillButtonStyle(accent: .green, prominent: false))
+                    .buttonStyle(LiquidGlassButtonStyle(accent: .green, prominent: false))
                     .disabled(!canControl || controller.status?.isDelayed != true)
                 }
             }
         }
     }
 
+    private func delayQuickButton(_ title: String, minutes: Int, prominent: Bool) -> some View {
+        Button {
+            Haptics.medium()
+            Task { await controller.delayByMinutes(minutes) }
+        } label: {
+            Text(title)
+        }
+        .buttonStyle(LiquidGlassButtonStyle(accent: prominent ? .blue : .indigo, prominent: prominent, compact: true))
+        .disabled(!canControl)
+    }
+
     // MARK: - Power & Immediate Actions Card
 
-    private var powerAndActionsCard: some View {
-        LiquidGlassCard(cornerRadius: 26, padding: 18) {
+    private var powerCard: some View {
+        LiquidGlassCard(cornerRadius: 28, padding: 18) {
             VStack(alignment: .leading, spacing: 12) {
-                Label("主机控制", systemImage: "power.circle.fill")
+                Text("主机电源与任务")
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.primary)
 
                 HStack(spacing: 10) {
                     Button {
                         Haptics.warning()
                         showRebootConfirm = true
                     } label: {
-                        Label("重启电脑", systemImage: "arrow.clockwise.circle.fill")
+                        Label("重启电脑", systemImage: "arrow.clockwise")
                     }
-                    .buttonStyle(LiquidGlassPillButtonStyle(accent: .orange, prominent: true))
+                    .buttonStyle(LiquidGlassButtonStyle(accent: .orange, prominent: true))
                     .disabled(!canControl)
 
                     Button {
@@ -387,47 +370,41 @@ struct DashboardView: View {
                     } label: {
                         Label("立即备份", systemImage: "bolt.fill")
                     }
-                    .buttonStyle(LiquidGlassPillButtonStyle(accent: .red, prominent: false))
+                    .buttonStyle(LiquidGlassButtonStyle(accent: .red, prominent: false))
                     .disabled(!canControl)
                 }
-
-                Text("点击「重启电脑」会先弹出二次确认；真开机自启动就绪后，重启完成将自动推送成功通知。")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
-    // MARK: - Searching / Offline / Auth States
+    // MARK: - Empty / Connecting / Auth States
 
     private var searchingCard: some View {
-        LiquidGlassCard(cornerRadius: 28, padding: 26) {
-            VStack(spacing: 16) {
-                ProgressView()
-                    .scaleEffect(1.25)
-                Text("正在自动发现局域网内的备份主机...")
-                    .font(.system(size: 17, weight: .semibold, design: .rounded))
-                Text("请确保 iPhone 与电脑连接在同一局域网 Wi-Fi，并已允许本地网络权限。")
+        LiquidGlassCard(cornerRadius: 28, padding: 28) {
+            VStack(spacing: 14) {
+                ProgressView().scaleEffect(1.2)
+                Text("正在自动发现局域网主机...")
+                    .font(.system(size: 16.5, weight: .semibold, design: .rounded))
+                Text("请保持 iPhone 与电脑在同一 Wi-Fi 下，并允许本地网络权限。")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 20)
+            .padding(.vertical, 16)
         }
     }
 
     private func offlineCard(reason: String) -> some View {
         LiquidGlassCard(cornerRadius: 28, padding: 24) {
-            VStack(spacing: 16) {
+            VStack(spacing: 14) {
                 Image(systemName: "wifi.exclamationmark")
-                    .font(.system(size: 40, weight: .semibold))
+                    .font(.system(size: 36, weight: .semibold))
                     .foregroundStyle(.orange)
                 Text("暂未连接到电脑端")
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .font(.system(size: 19, weight: .bold, design: .rounded))
                 Text(reason)
-                    .font(.system(size: 13.5))
+                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
 
@@ -437,7 +414,7 @@ struct DashboardView: View {
                 } label: {
                     Label(controller.isScanning ? "扫描局域网中..." : "自动扫描并连接", systemImage: "antenna.radiowaves.left.and.right")
                 }
-                .buttonStyle(LiquidGlassPillButtonStyle(accent: .blue, prominent: true))
+                .buttonStyle(LiquidGlassButtonStyle(accent: .blue, prominent: true))
                 .disabled(controller.isScanning)
             }
             .frame(maxWidth: .infinity)
@@ -445,12 +422,12 @@ struct DashboardView: View {
     }
 
     private var authCard: some View {
-        LiquidGlassCard(cornerRadius: 26, padding: 20) {
+        LiquidGlassCard(cornerRadius: 28, padding: 20) {
             VStack(alignment: .leading, spacing: 14) {
                 Label("主机已启用访问口令", systemImage: "lock.shield.fill")
-                    .font(.system(size: 17, weight: .bold, design: .rounded))
-                SecureField("请输入电脑端配置的 WebToken", text: $tokenInput)
-                    .padding(14)
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                SecureField("输入电脑端配置的 WebToken", text: $tokenInput)
+                    .padding(13)
                     .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 Button {
                     Haptics.medium()
@@ -458,7 +435,7 @@ struct DashboardView: View {
                 } label: {
                     Text("验证并连接")
                 }
-                .buttonStyle(LiquidGlassPillButtonStyle(accent: .blue, prominent: true))
+                .buttonStyle(LiquidGlassButtonStyle(accent: .blue, prominent: true))
             }
         }
     }
